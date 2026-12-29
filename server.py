@@ -68,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
         host = self.headers.get('Host','')
         origin = self.headers.get('Origin','')
         if CLOUD:
-            allowed = re.fullmatch(r'[a-z0-9-]+[.]ai-builders[.]space',host) and origin == 'https://' + host
+            allowed = origin == 'https://ai-vision-steward.ai-builders.space'
         else:
             allowed = host == HOST and origin == 'http://' + HOST
         if self.path != '/analyze' or not allowed:
