@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>拾图 · AI 视觉看图管家</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fb;color:#182643;font:15px/1.6 system-ui,sans-serif}header{background:white;border-bottom:1px solid #e2e6ef}nav,main{width:min(1060px,92%);margin:auto}nav,.row{display:flex;align-items:center;justify-content:space-between}nav{height:72px}b{display:flex;align-items:center;gap:11px;font-size:20px}small,p,footer{color:#687691;font-size:14px}small{font-weight:400}i{display:inline-block;background:#19aa80;width:8px;height:8px;border-radius:50%;margin-right:7px}main{padding:46px 0}h1{font-size:34px;margin:0;letter-spacing:1px}p{margin:6px 0 28px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:22px}section{min-width:0;background:white;border:1px solid #e1e6ef;border-radius:22px;padding:26px;box-shadow:0 5px 18px #213c7606}h2{margin:0;font-size:19px}.row{margin-bottom:20px}em,span{font-style:normal;background:#eef3ff;color:#395dcc;font-size:13px;padding:5px 11px;border-radius:8px}button{cursor:pointer;border:0;font:inherit;font-weight:600;background:#365def;color:white;border-radius:12px;padding:13px;width:100%}button:hover{filter:brightness(.96)}button:disabled{cursor:default;background:#e9edf5;color:#78859e}#pick{height:320px;border:2px dashed #becff8;color:#263e77;background:#f6f9ff;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px}#pick.over{background:#e5edff}#preview{max-height:245px;max-width:100%;object-fit:contain;border-radius:8px}#name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%}#run{margin-top:16px}#copy{width:auto;padding:4px 11px;background:#eef3ff;color:#365def;font-size:13px}article{padding:16px 0;border-bottom:1px solid #edf0f6;overflow-wrap:anywhere}article:last-child{border:0}article small{display:block;margin-bottom:8px;font-size:13px}article div{white-space:pre-wrap}#tags{display:flex;flex-wrap:wrap;gap:6px}#category{font-weight:600;font-size:18px}#rename{display:flex;align-items:center;justify-content:space-between;gap:8px}footer{text-align:center;margin-top:22px;font-size:13px}#error{color:#ba3427;margin-top:8px}#error:empty,[hidden]{display:none!important}.empty article div{color:#8895ab;font-size:15px!important;font-weight:400!important}#state{font-size:13px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:26px 0}section{padding:19px}h1{font-size:28px}nav small{font-size:12px}#pick{height:285px}}
+</style>
+<header><nav><b><svg width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#365def"/><path d="M8 14V9h6m8 0h6v5M8 22v5h6m8 0h6v-5" stroke="white" stroke-width="2" fill="none"/><circle cx="18" cy="18" r="5" fill="white"/></svg>拾图</b><small><i></i>本地运行</small></nav></header>
+<main><h1>AI 视觉看图管家</h1><p>从图片中提取关键信息，生成分类、标签和文件名。</p>
+<div class="grid"><section><div class="row"><h2>上传图片</h2><small>单张 ≤ 10 MB</small></div>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp" hidden>
+<button id="pick"><svg id="art" width="170" height="134" viewBox="0 0 170 134">
+<g transform="rotate(-12 73 67)"><rect x="23" y="19" width="104" height="89" rx="12" fill="#c7d6ff"/></g>
+<g transform="rotate(7 89 72)"><rect x="36" y="23" width="108" height="90" rx="12" fill="white" stroke="#adc2ff"/><rect x="44" y="31" width="92" height="68" rx="7" fill="#deebff"/><circle cx="111" cy="49" r="10" fill="#ffb954"/><path d="M44 86L73 53Q76 50 79 54L116 99H51Q44 99 44 92Z" fill="#91aeff"/><path d="M69 99L106 66Q109 63 112 66L136 86V92Q136 99 129 99Z" fill="#436bf2"/></g>
+<circle cx="133" cy="103" r="20" fill="#365def" stroke="white" stroke-width="4"/><path d="M133 111V95m-7 7 7-7 7 7" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"/><path d="M32 7l3 9 9 3-9 3-3 9-3-9-9-3 9-3Z" fill="#ffb954"/></svg>
+<img hidden id="preview" alt="所选图片预览"><div id="name">点击选择图片，或拖到这里</div><small id="hint">JPG · PNG · WebP</small></button>
+<button id="run" disabled>开始分析</button><div id="error" role="alert"></div></section>
+<section id="results" class="empty" aria-live="polite"><div class="row"><h2>分析结果</h2><em id="state">等待上传</em></div>
+<article><small>图片类别</small><div id="category"></div></article>
+<article><small>核心文字摘要</small><div id="summary"></div></article>
+<article><small>结构化标签</small><div id="tags"></div></article>
+<article><small>建议文件名</small><div id="rename"><div id="filename"></div><button hidden id="copy">复制</button></div></article>
+</section></div><footer>点击分析后，图片将通过本机服务发送至 AI Builders · Gemini 3.8 Flash。应用不保存图片，也不会修改原文件。</footer></main>
+<script>
+const el=id=>document.getElementById(id), pick=el('pick'),run=el('run'),preview=el('preview'),copy=el('copy')
+let file,url
+function reset(status){
+ el('state').textContent=status
+ el('results').className='empty'
+ for(const id of ['category','summary','tags','filename'])el(id).textContent='—'
+ el('summary').textContent='分析后将在这里显示图片中的关键信息。'
+ copy.hidden=true;copy.textContent='复制';el('error').textContent=''
+}
+reset('等待上传')
+pick.onclick=()=>el('file').click()
+el('file').onchange=e=>{select(e.target.files[0]);e.target.value=''}
+pick.ondragover=e=>{e.preventDefault();pick.classList.add('over')}
+pick.ondragleave=()=>pick.classList.remove('over')
+pick.ondrop=e=>{e.preventDefault();pick.ondragleave();select(e.dataTransfer.files[0])}
+async function select(f){
+ if(!f||pick.disabled)return
+ reset('等待上传');run.disabled=true;file=null
+ if(url)URL.revokeObjectURL(url)
+ preview.hidden=true;el('art').hidden=false;el('art').style.display=''
+ el('name').textContent='点击选择图片，或拖到这里';el('hint').textContent='JPG · PNG · WebP'
+ if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>10485760)return el('error').textContent='请选择 10 MB 以内的 JPG、PNG 或 WebP 图片'
+ pick.disabled=true
+ preview.src=url=URL.createObjectURL(f)
+ try{await preview.decode();file=f;preview.hidden=false;el('art').style.display='none'
+ el('name').textContent=f.name;el('hint').textContent='点击更换图片';run.disabled=false;el('state').textContent='待分析'}
+ catch{el('error').textContent='图片无法打开，请更换文件'}finally{pick.disabled=false}
+}
+run.onclick=async()=>{
+ reset('分析中…');run.disabled=pick.disabled=true;run.textContent='正在识别图片…'
+ try{
+ const response=await fetch('/analyze',{method:'POST',body:file})
+ const data=await response.json()
+ if(!response.ok)throw Error(data.error)
+ for(const key of ['category','summary','filename'])el(key).textContent=data[key]
+ el('tags').replaceChildren(...data.tags.map(t=>{let tag=document.createElement('span');tag.textContent=t;return tag}))
+ el('results').className='';copy.hidden=false;el('state').textContent='分析完成'
+ }catch(e){el('state').textContent='分析失败';el('error').textContent=e instanceof TypeError?'无法连接服务':e.message}
+ finally{run.disabled=pick.disabled=false;run.textContent='重新分析'}
+}
+copy.onclick=async()=>{try{await navigator.clipboard.writeText(el('filename').textContent);copy.textContent='已复制'}catch{el('error').textContent='请手动选中文件名复制'}}
+</script></html>
