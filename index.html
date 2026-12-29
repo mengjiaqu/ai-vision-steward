@@ -19,7 +19,7 @@
 <article><small>核心文字摘要</small><div id="summary"></div></article>
 <article><small>结构化标签</small><div id="tags"></div></article>
 <article><small>建议文件名</small><div id="rename"><div id="filename"></div><button hidden id="copy">复制</button></div></article>
-</section></div><footer>点击分析后，图片将通过本机服务发送至 AI Builders · Gemini 3.8 Flash。应用不保存图片，也不会修改原文件。</footer></main>
+</section></div><footer>大图会在浏览器中压缩。点击分析后，图片将通过本机服务发送至 AI Builders · Gemini 3.8 Flash。应用不保存图片，也不会修改原文件。</footer></main>
 <script>
 const el=id=>document.getElementById(id), pick=el('pick'),run=el('run'),preview=el('preview'),copy=el('copy')
 let file,url
@@ -38,27 +38,59 @@ pick.ondragleave=()=>pick.classList.remove('over')
 pick.ondrop=e=>{e.preventDefault();pick.ondragleave();select(e.dataTransfer.files[0])}
 async function select(f){
  if(!f||pick.disabled)return
- reset('等待上传');run.disabled=true;file=null
+ reset('等待上传');run.disabled=true;run.textContent="开始分析";file=null
  if(url)URL.revokeObjectURL(url)
  preview.hidden=true;el('art').hidden=false;el('art').style.display=''
  el('name').textContent='点击选择图片，或拖到这里';el('hint').textContent='JPG · PNG · WebP'
  if(!['image/jpeg','image/png','image/webp'].includes(f.type)||f.size>10485760)return el('error').textContent='请选择 10 MB 以内的 JPG、PNG 或 WebP 图片'
  pick.disabled=true
- preview.src=url=URL.createObjectURL(f)
- try{await preview.decode();file=f;preview.hidden=false;el('art').style.display='none'
- el('name').textContent=f.name;el('hint').textContent='点击更换图片';run.disabled=false;el('state').textContent='待分析'}
+ try{
+ // Keep a memory-backed copy before the mobile file picker releases its file.
+ const bytes=await f.arrayBuffer()
+ const original=new Blob([bytes],{type:f.type})
+ preview.src=url=URL.createObjectURL(original)
+ await preview.decode()
+ file=original
+ const scale=Math.min(1,2048/Math.max(preview.naturalWidth,preview.naturalHeight))
+ if(scale<1||original.size>900000){
+   const canvas=document.createElement('canvas')
+   try{
+     canvas.width=Math.max(1,Math.round(preview.naturalWidth*scale))
+     canvas.height=Math.max(1,Math.round(preview.naturalHeight*scale))
+     const ctx=canvas.getContext('2d')
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height)
+     ctx.drawImage(preview,0,0,canvas.width,canvas.height)
+     const optimized=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9))
+     if(optimized&&optimized.size&&optimized.size<original.size)file=optimized
+   }catch{file=original}finally{canvas.width=canvas.height=0}
+ }
+ preview.hidden=false;el('art').style.display='none'
+ el('name').textContent=f.name;el('hint').textContent=(file===original?'':'已压缩 · ')+Math.ceil(file.size/1024)+' KB · 点击更换图片';run.disabled=false;el('state').textContent='待分析'}
  catch{el('error').textContent='图片无法打开，请更换文件'}finally{pick.disabled=false}
 }
 run.onclick=async()=>{
  reset('分析中…');run.disabled=pick.disabled=true;run.textContent='正在识别图片…'
  try{
- const response=await fetch('/analyze',{method:'POST',body:file})
- const data=await response.json()
- if(!response.ok)throw Error(data.error)
+ const controller=new AbortController()
+ const timer=setTimeout(()=>controller.abort(),115000)
+ let response,raw
+ try{
+   response=await fetch('/analyze',{method:'POST',body:file,signal:controller.signal})
+   raw=await response.text()
+ }catch(err){
+   if(controller.signal.aborted)throw Error('分析超时，请保持页面在前台，再试一次')
+   if(!navigator.onLine)throw Error('手机处于离线状态，请联网后重新分析')
+   throw Error('上传或接收结果时连接中断，请切换网络后重新分析')
+ }finally{clearTimeout(timer)}
+ let data
+ try{data=JSON.parse(raw)}catch{data=null}
+ if(response.status===413)throw Error('上传图片过大，请选择较小的图片或截图')
+ if(!response.ok)throw Error(data?.error||'服务暂时不可用（HTTP '+response.status+'），请稍后重试')
+ if(!Array.isArray(data?.tags))throw Error('未收到完整的分析结果，请重新分析')
  for(const key of ['category','summary','filename'])el(key).textContent=data[key]
  el('tags').replaceChildren(...data.tags.map(t=>{let tag=document.createElement('span');tag.textContent=t;return tag}))
  el('results').className='';copy.hidden=false;el('state').textContent='分析完成'
- }catch(e){el('state').textContent='分析失败';el('error').textContent=e instanceof TypeError?'无法连接服务':e.message}
+ }catch(e){el('state').textContent='分析失败';el('error').textContent=e instanceof TypeError?'浏览器无法显示结果，请用新版 Safari 或 Chrome 打开':e.message}
  finally{run.disabled=pick.disabled=false;run.textContent='重新分析'}
 }
 copy.onclick=async()=>{try{await navigator.clipboard.writeText(el('filename').textContent);copy.textContent='已复制'}catch{el('error').textContent='请手动选中文件名复制'}}
